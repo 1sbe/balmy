@@ -24,9 +24,6 @@ canvas { width:100%; height:auto; background:var(--bg); border-radius:4px; }
 .chart-opt { font-size:12px; font-weight:400; margin-left:12px; }
 #range { background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:5px 8px; }
 #fetch-history { background:var(--panel); color:var(--text); border:1px solid var(--line); }
-#flags { margin-top:6px; display:grid; gap:4px; font-size:12px; }
-.flag { padding:4px 8px; border-left:3px solid var(--dim); background:var(--panel); border-radius:3px; }
-.flag.high { border-color:var(--err); } .flag.medium { border-color:#ffb454; } .flag.low { border-color:var(--ok); }
 .pill { font-size:11px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); text-transform:none; letter-spacing:0; }
 .pill.on { color:var(--ok); border-color:var(--ok); }
 .trace { border-top:1px solid var(--line); padding:8px 0; }

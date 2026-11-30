@@ -46,7 +46,7 @@ Open <http://localhost:4000/>.
 
 - **Prediction panel:** pick a ticker and a **History** range (5 days to 2 years), then either:
   - **Fetch history** to just load that range of daily prices onto the chart, or
-  - **Predict** to run the engine. The engine learns from exactly the range selected, and `Days` can be 1 to 365. The chart shows the history, the DFT forecast (dashed green), the Monte Carlo median (purple) and the 5th to 95th percentile band. Risk flags for the prediction are listed under the chart.
+  - **Predict** to run the engine. The engine learns from exactly the range selected, and `Days` can be 1 to 365. The chart shows the history, the DFT forecast (dashed green), the Monte Carlo median (purple) and the 5th to 95th percentile band.
 - **Hovering the chart** shows the date, with open, close, high and low for a historical day. Over the forecast it shows the projected date (weekends skipped, market holidays not), the median, the 90% band and the DFT value.
 - **Candlesticks** checkbox switches the history from a closing-price line to candlesticks (green up, red down).
 - Short histories give crude forecasts: a 5-day range feeds the engine only 5 prices.
@@ -155,6 +155,8 @@ Fetch OHLC candles for any Yahoo range (`5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, .
 ## Risk flags
 
 Portion 4 is **stubbed**. `Prediction.flags` asks four connectors (`sec-edgar`, `cve`, `weather`, `news`) about the prediction's ticker and returns findings with a `severity` of `low`, `medium` or `high`. The current connectors are placeholders: they return fixed, made-up findings, deterministic per ticker, each labelled `[stub]`. They are not real signals and should not be acted on.
+
+The dashboard does not display flags while the connectors are stubs; each prediction still queries them, so `risk` appears in the activity waterfall. Query `flags` through GraphiQL to see them.
 
 - Flags are assessed the first time a prediction's flags are read, then stored in `risk.sqlite`, so they don't change afterwards.
 - If one connector fails, the others' flags are still returned, and the failed one is retried on the next read.

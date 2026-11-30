@@ -18,7 +18,7 @@ const QUERY = `
       ${CANDLES}
       forecast(lookback: $lookback, days: $days, topK: $topK, numPaths: $numPaths, meanReversion: $meanReversion) {
         id basePrice dft bands { day p5 p50 p95 mean }
-        flags { source severity reason }
+        flags { source }
       }
     }
   }`;
@@ -33,17 +33,6 @@ function el(tag, className, text) {
 // ---- prediction ------------------------------------------------------------
 
 const selectedRange = () => HISTORY_RANGES.find((r) => r.value === $("range").value) ?? HISTORY_RANGES[4];
-
-function renderFlags(flags) {
-  const root = $("flags");
-  root.replaceChildren();
-  if (!flags) return;
-  if (!flags.length) {
-    root.append(el("div", "meta", "Risk scan: no flags (stub connectors)."));
-    return;
-  }
-  for (const f of flags) root.append(el("div", `flag ${f.severity}`, `${f.severity.toUpperCase()} · ${f.source} · ${f.reason}`));
-}
 
 async function withStatus(buttons, message, work) {
   const status = $("status");
@@ -68,7 +57,6 @@ function fetchHistory() {
     const { ticker } = await gql(HISTORY_QUERY, { symbol: $("ticker").value.trim(), range: range.value });
     chartState = null;
     setChart({ candles: ticker.candles, forecast: null });
-    renderFlags(null);
     $("summary").textContent = `${ticker.symbol} · ${ticker.candles.length} daily candles over ${range.label}. Hover the chart for prices.`;
     $("status").textContent = "Done.";
   });
@@ -91,7 +79,6 @@ function runPrediction(event) {
     const { candles, forecast } = ticker;
     // Show exactly the closes the engine saw
     setChart({ candles: candles.slice(-range.tradingDays), forecast });
-    renderFlags(forecast.flags);
     const last = forecast.bands.at(-1);
     $("summary").textContent =
       `${ticker.symbol} · prediction #${forecast.id} · learned from ${range.label} · last close ${forecast.basePrice.toFixed(2)} · ` +
