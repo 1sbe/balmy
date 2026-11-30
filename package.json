@@ -1,0 +1,28 @@
+{
+  "name": "balmy",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "build:wasm": "bun scripts/build-wasm.ts",
+    "pretest": "bun scripts/build-wasm.ts --if-missing",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p .",
+    "compose": "mesh-compose -c gateway/mesh.config.ts -o gateway/supergraph.graphql"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11"
+  },
+  "peerDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@graphql-hive/gateway": "^3.0.0",
+    "@graphql-mesh/compose-cli": "^1.8.4",
+    "@graphql-tools/schema": "^11.0.10",
+    "graphql": "^17.1.0",
+    "graphql-yoga": "^6.1.1"
+  }
+}

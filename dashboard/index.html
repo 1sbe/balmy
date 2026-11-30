@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>balmy</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>balmy</h1>
+      <form id="predict-form">
+        <label>Ticker <input id="ticker" value="AAPL" required maxlength="12" autocomplete="off" /></label>
+        <label>History <select id="range" title="How much history to show and learn from"></select></label>
+        <label>Days <input id="days" type="number" value="14" min="1" max="365" /></label>
+        <label>Top-K <input id="topk" type="number" value="8" min="1" max="100" /></label>
+        <label>Paths <input id="paths" type="number" value="1000" min="1" max="10000" /></label>
+        <label class="check"><input id="revert" type="checkbox" checked /> Mean reversion</label>
+        <button id="fetch-history" type="button">Fetch history</button>
+        <button id="run" type="submit">Predict</button>
+      </form>
+    </header>
+
+    <main>
+      <section>
+        <h2>Prediction <label class="check chart-opt"><input id="candles" type="checkbox" /> Candlesticks</label></h2>
+        <div id="status" role="status"></div>
+        <div class="chart-wrap">
+          <canvas id="chart" width="900" height="360"></canvas>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div id="summary"></div>
+        <div id="flags"></div>
+      </section>
+
+      <section>
+        <h2>Supergraph activity <span id="live" class="pill">connecting</span></h2>
+        <div id="traces"></div>
+      </section>
+
+      <section id="record">
+        <h2>Track record</h2>
+        <div class="actions">
+          <button id="backtest" type="button">Backtest ticker</button>
+          <button id="grade" type="button">Grade due predictions</button>
+        </div>
+        <div id="record-status" role="status"></div>
+        <div id="record-summary"></div>
+        <table id="grades">
+          <thead>
+            <tr><th>Pred</th><th>Ticker</th><th>Horizon</th><th>Days</th><th>MAPE DFT</th><th>MAPE median</th><th>Direction</th><th>In band</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
