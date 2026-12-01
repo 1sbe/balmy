@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { print, type DocumentNode } from "graphql";
+import { GraphQLError, print, type DocumentNode, type ValidationRule } from "graphql";
 
 export interface Span {
   traceId: string;
@@ -67,15 +67,26 @@ export function createTraceStore(path: string, opts: { maxSpans?: number } = {})
 export type TraceStore = ReturnType<typeof createTraceStore>;
 
 const errorText = (result: any): string | null =>
-  result?.errors?.length ? result.errors.map((e: any) => e.message).join("; ") : null;
+  result?.errors?.length
+    ? result.errors.map((e: any) => `${e.message}${e.path?.length ? ` (field: ${e.path.join(".")})` : ""}`).join("; ")
+    : null;
 
 const operationName = (doc: DocumentNode | undefined, explicit?: string | null) =>
   explicit ??
   ((doc?.definitions.find((d) => d.kind === "OperationDefinition") as any)?.name?.value ?? null);
 
+export const requireNamedOperations: ValidationRule = (context) => ({
+  OperationDefinition(node) {
+    if (!node.name) context.reportError(new GraphQLError("GraphQL operations must be named.", { nodes: node }));
+  },
+});
+
 /** Gateway plugin that records one span per client request and one per subgraph call. */
 export function createTracePlugin(store: TraceStore, clock: () => number = Date.now) {
   return {
+    onValidate({ addValidationRule }: any) {
+      addValidationRule(requireNamedOperations);
+    },
     onExecute({ args, extendContext }: any) {
       const traceId = crypto.randomUUID();
       const start = clock();

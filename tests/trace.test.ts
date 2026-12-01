@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { parse } from "graphql";
-import { createTracePlugin, createTraceStore, type Span } from "../gateway/trace";
+import { createGatewayRuntime } from "@graphql-hive/gateway";
+import { buildSchema, parse, validate } from "graphql";
+import { createTracePlugin, createTraceStore, requireNamedOperations, type Span } from "../gateway/trace";
 
 const stores: ReturnType<typeof createTraceStore>[] = [];
 const memStore = () => {
@@ -69,6 +70,51 @@ describe("trace store", () => {
 describe("trace plugin", () => {
   const doc = parse("query Forecast { ticker(symbol: \"A\") { symbol } }");
 
+  test("requires named operations for queries and mutations", () => {
+    const schema = buildSchema("type Query { ping: String } type Mutation { ping: String }");
+    expect(validate(schema, parse("{ ping }"), [requireNamedOperations])[0]?.message).toContain("must be named");
+    expect(validate(schema, parse("mutation { ping }"), [requireNamedOperations])).toHaveLength(1);
+    expect(validate(schema, parse("query Ping { ping }"), [requireNamedOperations])).toHaveLength(0);
+  });
+
+  test("gateway rejects an unnamed query and accepts a named query", async () => {
+    const store = memStore();
+    const gateway = createGatewayRuntime({
+      supergraph: "gateway/supergraph.graphql",
+      plugins: () => [createTracePlugin(store) as any],
+    });
+    const request = async (query: string) => (await gateway.fetch(new Request("http://localhost/graphql", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query }),
+    }))).json() as Promise<any>;
+    expect((await request("{ __typename }")).errors?.[0]?.message).toContain("must be named");
+    expect((await request("query GatewayCheck { __typename }")).data?.__typename).toBe("Query");
+    await gateway.dispose();
+  });
+
+  test("records descriptive errors returned by a federated subgraph", async () => {
+    const store = memStore();
+    const market = Bun.serve({
+      port: 0,
+      fetch: () => Response.json({
+        data: null, errors: [{ message: "Yahoo Finance returned HTTP 429 for AAPL", path: ["ticker", "candles"] }],
+      }),
+    });
+    const supergraph = (await Bun.file("gateway/supergraph.graphql").text()).replace(
+      "http://localhost:4001/graphql", `http://localhost:${market.port}/graphql`,
+    );
+    const gateway = createGatewayRuntime({ supergraph, plugins: () => [createTracePlugin(store) as any] });
+    try {
+      await gateway.fetch(new Request("http://localhost/graphql", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query: "query MarketFailure { ticker(symbol: \"AAPL\") { candles { close } } }" }),
+      }));
+      expect(store.recent().find((span) => span.subgraph === "market")?.error).toContain("HTTP 429 for AAPL");
+    } finally {
+      await gateway.dispose();
+      market.stop(true);
+    }
+  });
+
   function setup() {
     const store = memStore();
     let t = 100;
@@ -102,6 +148,13 @@ describe("trace plugin", () => {
     });
     hook.onExecuteDone({ result: { errors: [{ message: "nope" }] } });
     expect(store.recent()[0]).toMatchObject({ status: "error", error: "nope", operation: "Forecast" });
+  });
+
+  test("includes the failing field in recorded errors", () => {
+    const { store, plugin } = setup();
+    const done = plugin.onSubgraphExecute({ subgraphName: "market", executionRequest: { document: doc } });
+    done({ result: { errors: [{ message: "Yahoo Finance returned HTTP 429", path: ["ticker", "candles"] }] } });
+    expect(store.recent()[0]?.error).toBe("Yahoo Finance returned HTTP 429 (field: ticker.candles)");
   });
 
   test("records subgraph spans under the request's trace id", () => {

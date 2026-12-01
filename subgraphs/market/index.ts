@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { GraphQLError } from "graphql";
 import { serveSubgraph } from "../../lib/subgraph";
 
 const PORT = Number(process.env.MARKET_PORT ?? 4001);
@@ -29,11 +30,21 @@ async function fetchCandles(ticker: string, range: string, interval: string): Pr
   if (row && Date.now() - row.fetched_at < TTL_MS) return JSON.parse(row.payload);
 
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (balmy)" } });
-  if (!res.ok) throw new Error(`Yahoo Finance returned ${res.status} for ${ticker}`);
-  const json: any = await res.json();
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (balmy)" } });
+  } catch {
+    throw new GraphQLError(`Could not reach Yahoo Finance for ${ticker}; check network connectivity and retry.`);
+  }
+  if (!res.ok) throw new GraphQLError(`Yahoo Finance returned HTTP ${res.status} for ${ticker} (${range}, ${interval}).`);
+  let json: any;
+  try {
+    json = await res.json();
+  } catch {
+    throw new GraphQLError(`Yahoo Finance returned an invalid response for ${ticker}.`);
+  }
   const result = json?.chart?.result?.[0];
-  if (!result) throw new Error(json?.chart?.error?.description ?? `No data for ${ticker}`);
+  if (!result) throw new GraphQLError(`Yahoo Finance has no data for ${ticker}: ${json?.chart?.error?.description ?? "empty result"}`);
 
   const q = result.indicators.quote[0];
   const candles: Candle[] = [];

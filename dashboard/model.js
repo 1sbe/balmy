@@ -2,6 +2,13 @@
 
 const MIN_BAR_PERCENT = 1;
 
+export function mergeSpans(current, incoming, limit) {
+  const seen = new Set(current.map((span) => span.spanId));
+  return [...current, ...incoming.filter((span) => !seen.has(span.spanId))]
+    .sort((left, right) => right.startMs - left.startMs)
+    .slice(0, limit);
+}
+
 /** Groups raw spans into traces, newest first. */
 export function groupTraces(spans) {
   const byId = new Map();
@@ -30,10 +37,20 @@ export function groupTraces(spans) {
       startMs: window.startMs,
       totalMs: window.durationMs,
       status: group.some((s) => s.status === "error") ? "error" : "ok",
-      errors: [...new Set(group.filter((s) => s.error).map((s) => s.error))],
+      errors: [...new Set(group.filter((s) => s.error).map((s) => {
+        const detail = s.error.replace("Unexpected error.", "Unexpected internal error. Check server logs for details.");
+        return `${s.subgraph ?? "request"}: ${detail}`;
+      }))],
     });
   }
   return traces.sort((a, b) => b.startMs - a.startMs);
+}
+
+export function pageTraces(spans, page, pageSize = 15) {
+  const traces = groupTraces(spans);
+  const pages = Math.max(1, Math.ceil(traces.length / pageSize));
+  const current = Math.max(0, Math.min(page, pages - 1));
+  return { traces: traces.slice(current * pageSize, (current + 1) * pageSize), page: current, pages };
 }
 
 /** Bar geometry (percent of the trace window) for each span in a trace. */

@@ -2,11 +2,20 @@ import { describe, expect, test } from "bun:test";
 import * as model from "../dashboard/model.js";
 
 // model.js is plain browser JS; treat it loosely so tests can poke at its shapes.
-const { chartScale, groupTraces, summarizeGrades, waterfall } = model as any;
+const { chartScale, groupTraces, mergeSpans, pageTraces, summarizeGrades, waterfall } = model as any;
 
 const sp = (over: Record<string, unknown>) => ({
   traceId: "t1", spanId: Math.random().toString(), kind: "subgraph", subgraph: "market",
   operation: "Q", query: "{ a }", startMs: 0, durationMs: 10, status: "ok", error: null, ...over,
+});
+
+describe("mergeSpans", () => {
+  test("keeps the newest unique spans after reconnecting", () => {
+    const old = sp({ spanId: "old", startMs: 1 });
+    const recent = sp({ spanId: "recent", startMs: 2 });
+    const missed = sp({ spanId: "missed", startMs: 3 });
+    expect(mergeSpans([recent, old], [missed, recent], 2).map((span: any) => span.spanId)).toEqual(["missed", "recent"]);
+  });
 });
 
 describe("groupTraces", () => {
@@ -36,7 +45,12 @@ describe("groupTraces", () => {
       sp({ status: "error", error: "boom" }),
     ]);
     expect(t.status).toBe("error");
-    expect(t.errors).toEqual(["boom"]);
+    expect(t.errors).toEqual(["market: boom"]);
+  });
+
+  test("identifies the failing service and directs masked errors to logs", () => {
+    const [trace] = groupTraces([sp({ status: "error", error: "Unexpected error. (field: ticker.candles)" })]);
+    expect(trace.errors[0]).toBe("market: Unexpected internal error. Check server logs for details. (field: ticker.candles)");
   });
 
   test("falls back to the widest subgraph window when the request span has not arrived", () => {
@@ -48,6 +62,23 @@ describe("groupTraces", () => {
 
   test("returns nothing for no spans", () => {
     expect(groupTraces([])).toEqual([]);
+  });
+});
+
+describe("pageTraces", () => {
+  test("paginates complete traces newest first and clamps the page", () => {
+    const spans = Array.from({ length: 32 }, (_, index) => [
+      sp({ traceId: `trace-${index}`, kind: "request", startMs: index }),
+      sp({ traceId: `trace-${index}`, kind: "subgraph", startMs: index }),
+    ]).flat();
+    const first = pageTraces(spans, 0);
+    const last = pageTraces(spans, 99);
+    expect(first.traces).toHaveLength(15);
+    expect(first.traces[0].traceId).toBe("trace-31");
+    expect(first.traces[0].subgraphs).toHaveLength(1);
+    expect(last).toMatchObject({ page: 2, pages: 3 });
+    expect(last.traces.map((trace: any) => trace.traceId)).toEqual(["trace-1", "trace-0"]);
+    expect(pageTraces([], -1)).toEqual({ traces: [], page: 0, pages: 1 });
   });
 });
 

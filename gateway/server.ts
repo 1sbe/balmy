@@ -46,7 +46,7 @@ export function createApp(opts: { store: TraceStore; gatewayFetch: (req: Request
       if (pathname === "/events") return events();
 
       if (pathname === "/api/traces") {
-        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 100) || 100, 1), 1000);
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 100) || 100, 1), 5000);
         return Response.json(store.recent(limit));
       }
       const trace = pathname.match(/^\/api\/traces\/([^/]+)$/);

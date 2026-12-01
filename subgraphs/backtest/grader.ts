@@ -88,13 +88,13 @@ export function createGatewayClient(url: string) {
   return {
     async fetchPredictions(): Promise<PredictionRecord[]> {
       const data = await gql<{ predictions: PredictionRecord[] }>(
-        `{ predictions(limit: 500) { id symbol createdAt days basePrice dft bands { day p5 p50 p95 mean } } }`,
+        `query GraderPredictions { predictions(limit: 500) { id symbol createdAt days basePrice dft bands { day p5 p50 p95 mean } } }`,
       );
       return data.predictions;
     },
     async fetchCandles(symbol: string): Promise<Candle[]> {
       const data = await gql<{ ticker: { candles: Candle[] } }>(
-        `query ($symbol: String!) { ticker(symbol: $symbol) { candles(range: "6mo") { timestamp close } } }`,
+        `query GraderCandles($symbol: String!) { ticker(symbol: $symbol) { candles(range: "6mo") { timestamp close } } }`,
         { symbol },
       );
       return data.ticker.candles;

@@ -37,6 +37,8 @@ canvas { width:100%; height:auto; background:var(--bg); border-radius:4px; }
 .bar.market { background:var(--market); } .bar.engine { background:var(--engine); } .bar.request { background:var(--ok); }
 .bar.error { background:var(--err); }
 .err-text { color:var(--err); font-size:12px; }
+.trace-pages { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:12px; color:var(--dim); font-size:12px; }
+.trace-pages button { background:var(--bg); color:var(--text); border:1px solid var(--line); padding:4px 10px; }
 .actions { display:flex; gap:10px; margin-bottom:8px; }
 .actions button { background:var(--panel); color:var(--text); border:1px solid var(--line); }
 #record-status { min-height:20px; color:var(--dim); }

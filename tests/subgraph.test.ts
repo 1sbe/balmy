@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { GraphQLError } from "graphql";
 import { serveSubgraph } from "../lib/subgraph";
 
 // Exercises the federation helper over HTTP with a tiny stub entity.
@@ -7,10 +8,14 @@ describe("serveSubgraph", () => {
   serveSubgraph({
     name: "test",
     port,
-    sdl: `type Thing @key(fields: "id") { id: ID! label: String! } type Query { ping: String! }`,
+    sdl: `type Thing @key(fields: "id") { id: ID! label: String! } type Query { ping: String! expectedError: String unexpectedError: String }`,
     entities: ["Thing"],
     resolvers: {
-      Query: { ping: () => "pong" },
+      Query: {
+        ping: () => "pong",
+        expectedError: () => { throw new GraphQLError("Yahoo Finance returned HTTP 429 for AAPL"); },
+        unexpectedError: () => { throw new Error("private internal detail"); },
+      },
       Thing: { __resolveReference: (ref: { id: string }) => ({ id: ref.id, label: `thing-${ref.id}` }) },
     },
   });
@@ -24,6 +29,11 @@ describe("serveSubgraph", () => {
 
   test("serves regular queries", async () => {
     expect((await gql("{ ping }")).data.ping).toBe("pong");
+  });
+
+  test("reports expected failures but masks unexpected internal errors", async () => {
+    expect((await gql("{ expectedError }")).errors[0].message).toContain("HTTP 429");
+    expect((await gql("{ unexpectedError }")).errors[0].message).toBe("Unexpected error.");
   });
 
   test("exposes the SDL for composition", async () => {

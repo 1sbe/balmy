@@ -50,7 +50,7 @@ Open <http://localhost:4000/>.
 - **Hovering the chart** shows the date, with open, close, high and low for a historical day. Over the forecast it shows the projected date (weekends skipped, market holidays not), the median, the 90% band and the DFT value.
 - **Candlesticks** checkbox switches the history from a closing-price line to candlesticks (green up, red down).
 - Short histories give crude forecasts: a 5-day range feeds the engine only 5 prices.
-- **Supergraph activity panel:** shows each request as a waterfall. The top bar is the whole client request and the bars below it are the calls the gateway made to each subgraph (`market` in blue, `engine` in purple, failures in red). It loads the last 100 spans on page load, then updates live. The pill next to the heading shows `live` while the event stream is connected and `reconnecting` while it is not, and the browser retries on its own.
+- **Supergraph activity panel:** shows each request as a waterfall. The top bar is the whole client request and the bars below it are the calls the gateway made to each subgraph (`market` in blue, `engine` in purple, failures in red). It loads retained spans and updates live; use **Newer** and **Older** to page through requests. Older pages remain stable until you return to the newest page. The pill shows `live` while the event stream is connected and `reconnecting` while it is not.
 
 Other endpoints on the same port:
 
@@ -58,7 +58,7 @@ Other endpoints on the same port:
 |---|---|
 | `/graphql` | The supergraph, with GraphiQL on GET |
 | `/events` | Server-sent events: one JSON span per message |
-| `/api/traces?limit=N` | The most recent N spans (default 100, max 1000), newest first |
+| `/api/traces?limit=N` | The most recent N spans (default 100, max 5000), newest first |
 | `/api/traces/<traceId>` | All spans of one request, in start order |
 
 A span has `traceId`, `spanId`, `kind` (`request` or `subgraph`), `subgraph`, `operation`, `query`, `startMs`, `durationMs`, `status` and `error`. Spans are kept in `traces.sqlite`, which is trimmed to the newest 5000.
@@ -74,7 +74,7 @@ There are two separate mechanisms, and both are stored in `backtest.sqlite`.
 Asks "how good would this engine have been on this ticker's past?". It slides a cut point through the last year of closes. At each cut the engine only sees the history before it, forecasts the next `horizon` days, and is scored against what actually happened.
 
 ```graphql
-{
+query BacktestExample {
   ticker(symbol: "AAPL") {
     backtest(horizon: 7, step: 10, topK: 8, numPaths: 200, minHistory: 120) {
       id avgMapeMedian avgMapeDft directionAccuracy avgBandCoverage
@@ -107,7 +107,7 @@ Checks real predictions against what actually happened. Each prediction made by 
 Grading runs:
 
 - **On a schedule.** The backtest subgraph asks the gateway for stored predictions, fetches the prices it needs, and grades whatever has come due. It first runs 15 seconds after start, then every `GRADE_INTERVAL_MS` (default one hour). It reads through the gateway, so the gateway must be up, and a failed run is just retried on the next tick.
-- **On demand.** `mutation { gradeDuePredictions { grades { predictionId horizonDays } errors } }`, or the dashboard's **Grade due predictions** button.
+- **On demand.** `mutation GradeDue { gradeDuePredictions { grades { predictionId horizonDays } errors } }`, or the dashboard's **Grade due predictions** button.
 
 A prediction and horizon pair is graded once and never overwritten. A symbol that fails to fetch (for example, one Yahoo no longer serves) is reported in `errors` and doesn't block the others. Prices come from the last six months, so predictions older than that can't be graded.
 
@@ -122,18 +122,19 @@ A useful forecast beats guessing: direction accuracy clearly above 50%, and band
 ## Using it
 
 Open <http://localhost:4000/graphql> for GraphiQL, or use curl.
+All GraphQL operations sent to the gateway must have a name, such as `query GetPrices` or `mutation GradeDue`. Older stored traces without names are labeled as legacy operations.
 
 Get prices (portion 1):
 
 ```bash
 curl -s localhost:4000/graphql -H 'content-type: application/json' \
-  -d '{"query":"{ ticker(symbol:\"AAPL\") { closes(range:\"1mo\") } }"}'
+  -d '{"query":"query GetPrices { ticker(symbol:\"AAPL\") { closes(range:\"1mo\") } }"}'
 ```
 
 Run a prediction (portion 2). The gateway fetches up to two years of daily closes from `market` and passes them to `engine`. `lookback` (optional) uses only the most recent N trading days, and `days` may be 1 to 365:
 
 ```graphql
-{
+query ForecastExample {
   ticker(symbol: "MSFT") {
     forecast(lookback: 126, days: 7, topK: 8, numPaths: 1000, meanReversion: true) {
       id
@@ -149,7 +150,7 @@ Run a prediction (portion 2). The gateway fetches up to two years of daily close
 Fetch OHLC candles for any Yahoo range (`5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, ...):
 
 ```graphql
-{ ticker(symbol: "MSFT") { candles(range: "3mo") { timestamp open high low close } } }
+query GetCandles { ticker(symbol: "MSFT") { candles(range: "3mo") { timestamp open high low close } } }
 ```
 
 ## Risk flags
@@ -166,7 +167,7 @@ The dashboard does not display flags while the connectors are stubs; each predic
 List stored predictions:
 
 ```graphql
-{ predictions(symbol: "MSFT", limit: 5) { id createdAt days basePrice } }
+query GetPredictions { predictions(symbol: "MSFT", limit: 5) { id createdAt days basePrice } }
 ```
 
 Notes:
@@ -236,12 +237,12 @@ Run this after editing `subgraphs/engine/wasm/engine.cpp`. The outputs (`engine.
 | `ECONNREFUSED` during compose | A subgraph isn't up yet or its port is wrong. Check `*_URL` and the port env vars. |
 | `emcc: command not found` | Install Emscripten, then run `bun run build:wasm`. |
 | `Cannot find module './wasm/engine.js'` | The WASM hasn't been built. Run `bun run build:wasm`. |
-| `Yahoo Finance returned 429` or `401` | Yahoo is rate limiting. Wait and retry, because cached tickers still work. |
+| `Yahoo Finance returned HTTP 429` or `401` | Yahoo may be rate limiting or rejecting requests. Wait and retry; cached tickers may still work. |
 | `Port already in use` | A previous run is still alive. Find it with `ss -ltnp \| grep 400` and stop it. |
 | Gateway has the old schema | Restart `bun run dev` so the supergraph is recomposed. |
 | Dashboard pill stuck on `reconnecting` | The gateway process died. Check the `bun run dev` output. |
 | Activity panel empty after a prediction | The request didn't go through `/graphql` on port 4000. Calling a subgraph directly bypasses the gateway and isn't traced. |
-| Activity panel has many unnamed requests | That is the grader's own periodic reads. They go through the gateway, so they're traced too. |
+| Activity panel shows unnamed legacy operations | Those traces were recorded before operation names were required. New gateway operations must be named. |
 | Grading reports `predictions: fetch failed` | The gateway isn't up or `GATEWAY_URL` is wrong. It retries next tick. |
 | `Not enough prices for even one fold` | The ticker has too little history for the `minHistory` and `horizon` chosen. Lower `minHistory`. |
 

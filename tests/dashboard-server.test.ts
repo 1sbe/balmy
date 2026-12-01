@@ -48,6 +48,13 @@ describe("dashboard server", () => {
     expect(body.map((s) => s.spanId)).toEqual(["a"]);
   });
 
+  test("can load the full retained span history", async () => {
+    const { app, store } = setup();
+    for (let index = 0; index < 1001; index++) store.record(span(String(index)));
+    const body = (await (await get(app, "/api/traces?limit=5000")).json()) as Span[];
+    expect(body).toHaveLength(1001);
+  });
+
   test("returns a single trace's spans", async () => {
     const { app, store } = setup();
     store.record(span("a"));

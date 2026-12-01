@@ -1,4 +1,5 @@
 import createEngineModule, { type EngineModule } from "./wasm/engine.js";
+import { GraphQLError } from "graphql";
 
 // The C++ DFT is O(N^2); refuse inputs that would stall the process.
 export const MAX_PRICES = 1000;
@@ -22,13 +23,13 @@ let modulePromise: Promise<EngineModule> | undefined;
 export const loadEngine = () => (modulePromise ??= createEngineModule());
 
 function validate(prices: number[], days: number, topK: number) {
-  if (prices.length < 2) throw new Error("need at least 2 prices");
-  if (prices.length > MAX_PRICES) throw new Error(`at most ${MAX_PRICES} prices supported`);
-  if (!prices.every(Number.isFinite)) throw new Error("prices must be finite numbers");
+  if (prices.length < 2) throw new GraphQLError("need at least 2 prices");
+  if (prices.length > MAX_PRICES) throw new GraphQLError(`at most ${MAX_PRICES} prices supported`);
+  if (!prices.every(Number.isFinite)) throw new GraphQLError("prices must be finite numbers");
   if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
-    throw new Error(`days must be an integer from 1 to ${MAX_DAYS}`);
+    throw new GraphQLError(`days must be an integer from 1 to ${MAX_DAYS}`);
   }
-  if (!Number.isInteger(topK) || topK < 1) throw new Error("topK must be a positive integer");
+  if (!Number.isInteger(topK) || topK < 1) throw new GraphQLError("topK must be a positive integer");
 }
 
 // Copies prices into WASM memory, runs fn, and always frees what it allocated.
@@ -80,7 +81,7 @@ export async function predictMonteCarlo(
 ): Promise<MonteCarloResult> {
   validate(prices, days, topK);
   if (!Number.isInteger(numPaths) || numPaths < 1 || numPaths > 10_000) {
-    throw new Error("numPaths must be an integer between 1 and 10000");
+    throw new GraphQLError("numPaths must be an integer between 1 and 10000");
   }
   return withPrices(prices, 2, (m, pricesPtr, outPtr) => {
     const ptr = m._predictItoMCv2(

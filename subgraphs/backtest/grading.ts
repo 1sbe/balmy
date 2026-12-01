@@ -1,3 +1,4 @@
+import { GraphQLError } from "graphql";
 import type { Band } from "../engine/engine";
 
 export interface Candle {
@@ -89,13 +90,13 @@ export async function walkForward(opts: {
   maxFolds?: number;
 }): Promise<WalkForwardResult> {
   const { prices, horizon, step, minHistory, predict, maxFolds = 50 } = opts;
-  if (!Number.isInteger(horizon) || horizon < 1) throw new Error("horizon must be a positive integer");
-  if (!Number.isInteger(step) || step < 1) throw new Error("step must be a positive integer");
-  if (!Number.isInteger(minHistory) || minHistory < 2) throw new Error("minHistory must be at least 2");
+  if (!Number.isInteger(horizon) || horizon < 1) throw new GraphQLError("horizon must be a positive integer");
+  if (!Number.isInteger(step) || step < 1) throw new GraphQLError("step must be a positive integer");
+  if (!Number.isInteger(minHistory) || minHistory < 2) throw new GraphQLError("minHistory must be at least 2");
 
   let cuts: number[] = [];
   for (let i = minHistory; i + horizon <= prices.length; i += step) cuts.push(i);
-  if (cuts.length === 0) throw new Error("not enough prices for even one fold");
+  if (cuts.length === 0) throw new GraphQLError("not enough prices for even one fold");
   cuts = cuts.slice(-maxFolds);
 
   const folds: Fold[] = [];

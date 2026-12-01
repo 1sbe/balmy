@@ -1,8 +1,8 @@
-import { HISTORY_RANGES, groupTraces, summarizeGrades, waterfall } from "/model.js";
+import { HISTORY_RANGES, mergeSpans, pageTraces, summarizeGrades, waterfall } from "/model.js";
 import { drawChart, hoverAt } from "/chart.js";
 
 const $ = (id) => document.getElementById(id);
-const MAX_SPANS = 300;
+const MAX_SPANS = 5000;
 
 const CANDLES = `candles(range: $range) { timestamp open high low close }`;
 
@@ -130,18 +130,24 @@ $("candles").addEventListener("change", () => chartState && setChart({}));
 // ---- live traces -----------------------------------------------------------
 
 let spans = [];
+let tracePage = 0;
+let browsingSpans = null;
 
 function renderTraces() {
   const root = $("traces");
   root.replaceChildren();
-  const traces = groupTraces(spans).slice(0, 15);
+  const { traces, page, pages } = pageTraces(browsingSpans ?? spans, tracePage);
+  tracePage = page;
+  $("traces-newer").disabled = page === 0;
+  $("traces-older").disabled = page >= pages - 1;
+  $("traces-page").textContent = `Page ${page + 1} of ${pages}`;
   if (!traces.length) root.append(el("div", "meta", "No activity yet. Run a prediction."));
 
   for (const trace of traces) {
     const box = el("div", "trace");
     const head = el("div", "trace-head");
     head.append(
-      el("span", "op", trace.operation ?? "(anonymous)"),
+      el("span", "op", trace.operation ?? "Unnamed legacy operation"),
       el("span", "meta", `${trace.totalMs.toFixed(0)} ms · ${trace.status}`),
     );
     box.append(head);
@@ -163,30 +169,44 @@ function renderTraces() {
 
 function addSpan(span) {
   if (spans.some((s) => s.spanId === span.spanId)) return;
-  spans = [span, ...spans].slice(0, MAX_SPANS);
+  spans = mergeSpans(spans, [span], MAX_SPANS);
   renderTraces();
 }
 
-async function connectLive() {
+function connectLive() {
   const pill = $("live");
-  try {
-    spans = await (await fetch("/api/traces?limit=100")).json();
-  } catch {
-    // history is optional; the live stream below still works
-  }
-  renderTraces();
-
   const source = new EventSource("/events");
-  source.onopen = () => {
+  source.onopen = async () => {
     pill.textContent = "live";
     pill.classList.add("on");
+    try {
+      const response = await fetch(`/api/traces?limit=${MAX_SPANS}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const history = await response.json();
+      spans = mergeSpans(spans, history, MAX_SPANS);
+    } catch {
+      // history is optional; the live stream still works
+    }
+    renderTraces();
   };
   source.onerror = () => {
     pill.textContent = "reconnecting";
     pill.classList.remove("on");
   };
   source.onmessage = (e) => addSpan(JSON.parse(e.data));
+  renderTraces();
 }
+
+$("traces-older").addEventListener("click", () => {
+  if (!browsingSpans) browsingSpans = spans.slice();
+  tracePage++;
+  renderTraces();
+});
+$("traces-newer").addEventListener("click", () => {
+  tracePage--;
+  if (tracePage <= 0) browsingSpans = null;
+  renderTraces();
+});
 
 // ---- track record ----------------------------------------------------------
 
@@ -205,7 +225,7 @@ const pct = (v, digits = 1) => (v === null ? "–" : `${v.toFixed(digits)}%`);
 
 async function loadGrades() {
   const { grades } = await gql(
-    `{ grades(limit: 50) { predictionId symbol horizonDays daysCompared mapeDft mapeMedian directionHit bandCoverage } }`,
+    `query DashboardGrades { grades(limit: 50) { predictionId symbol horizonDays daysCompared mapeDft mapeMedian directionHit bandCoverage } }`,
   );
   const s = summarizeGrades(grades);
   $("record-summary").textContent = s.count
@@ -270,7 +290,7 @@ function runBacktest() {
 function gradeNow() {
   return recordAction("Grading", async () => {
     const { gradeDuePredictions: run } = await gql(
-      `mutation { gradeDuePredictions { grades { predictionId } errors } }`,
+      `mutation DashboardGradeDuePredictions { gradeDuePredictions { grades { predictionId } errors } }`,
     );
     const errors = run.errors.length ? ` · ${run.errors.length} error(s): ${run.errors.join(" | ")}` : "";
     return `Graded ${run.grades.length} new prediction horizon(s)${errors}`;
